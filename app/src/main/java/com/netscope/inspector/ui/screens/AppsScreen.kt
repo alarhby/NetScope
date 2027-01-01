@@ -57,11 +57,13 @@ fun AppsScreen(
     apps: List<InstalledAppInfo>,
     selectedPackages: Set<String>,
     isVpnRunning: Boolean,
+    isOverlayRunning: Boolean,
     livePacketCount: Long,
     onToggleApp: (String) -> Unit,
     onClearSelection: () -> Unit,
     onStartVpn: () -> Unit,
     onStopVpn: () -> Unit,
+    onToggleOverlay: () -> Unit,
     onLaunchAndMonitor: (String) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
@@ -135,7 +137,7 @@ fun AppsScreen(
                 )
 
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = { if (isVpnRunning) onStopVpn() else onStartVpn() },
                         colors = ButtonDefaults.buttonColors(
@@ -147,6 +149,17 @@ fun AppsScreen(
                     ) {
                         Text(
                             text = if (isVpnRunning) "إيقاف المراقبة" else "بدء المراقبة",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onToggleOverlay,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(
+                            text = if (isOverlayRunning) "إخفاء الطافية" else "الأيقونة الطافية",
+                            color = if (isOverlayRunning) NetColors.Warning else NetColors.Secondary,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }

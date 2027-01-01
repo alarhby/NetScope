@@ -3,9 +3,11 @@ package com.netscope.inspector
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -17,26 +19,28 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.netscope.inspector.overlay.FloatingOverlayService
 import com.netscope.inspector.ui.MainViewModel
 import com.netscope.inspector.ui.screens.AnalyticsScreen
 import com.netscope.inspector.ui.screens.AppsScreen
@@ -50,6 +54,10 @@ import com.netscope.inspector.vpn.CaptureVpnService
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
     private var pendingLaunchPackage: String? = null
+    private var waitingForOverlayPermission: Boolean = false
+
+    private val selectedTabState = mutableIntStateOf(0)
+    private val showOverlayPermissionDialog = mutableStateOf(false)
 
     private val vpnPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -97,14 +105,26 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        handleNavigationIntent(intent)
+
+        // Automatically show the floating icon on app launch when overlay permission is granted;
+        // otherwise prompt the user once to grant it.
+        if (Settings.canDrawOverlays(this)) {
+            startOverlayService()
+        } else {
+            showOverlayPermissionDialog.value = true
+        }
+
         setContent {
             NetScopeTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+                    val selectedTab by selectedTabState
+                    val showOverlayPrompt by showOverlayPermissionDialog
 
                     val apps by viewModel.installedApps.collectAsState()
                     val selectedPackages by viewModel.selectedPackages.collectAsState()
                     val isVpnRunning by viewModel.isVpnRunning.collectAsState()
+                    val isOverlayRunning by viewModel.isOverlayRunning.collectAsState()
                     val livePacketCount by viewModel.livePacketCount.collectAsState()
                     val recentTraffic by viewModel.recentTraffic.collectAsState()
                     val mediaTraffic by viewModel.mediaTraffic.collectAsState()
@@ -116,7 +136,7 @@ class MainActivity : ComponentActivity() {
 
                     val navItems = listOf(
                         "التطبيقات" to Icons.Default.Home,
-                        "السجل" to Icons.Default.List,
+                        "السجل" to Icons.Default.Menu,
                         "الوسائط" to Icons.Default.PlayArrow,
                         "التحليل" to Icons.Default.Info,
                         "الإعدادات" to Icons.Default.Settings
@@ -129,7 +149,7 @@ class MainActivity : ComponentActivity() {
                                 navItems.forEachIndexed { index, (label, icon) ->
                                     NavigationBarItem(
                                         selected = selectedTab == index,
-                                        onClick = { selectedTab = index },
+                                        onClick = { selectedTabState.intValue = index },
                                         icon = { Icon(icon, contentDescription = label) },
                                         label = { Text(label, fontSize = 11.sp) },
                                         colors = NavigationBarItemDefaults.colors(
@@ -154,15 +174,22 @@ class MainActivity : ComponentActivity() {
                                     apps = apps,
                                     selectedPackages = selectedPackages,
                                     isVpnRunning = isVpnRunning,
+                                    isOverlayRunning = isOverlayRunning,
                                     livePacketCount = livePacketCount,
                                     onToggleApp = { viewModel.toggleAppSelection(it) },
                                     onClearSelection = { viewModel.clearSelection() },
                                     onStartVpn = { prepareAndStartVpn(null) },
                                     onStopVpn = { stopCaptureService() },
+                                    onToggleOverlay = {
+                                        if (isOverlayRunning) stopOverlayService() else requestOrStartOverlay()
+                                    },
                                     onLaunchAndMonitor = { pkg ->
                                         viewModel.selectSingleApp(pkg)
                                         if (isVpnRunning) {
                                             stopCaptureService()
+                                        }
+                                        if (Settings.canDrawOverlays(this@MainActivity)) {
+                                            startOverlayService()
                                         }
                                         prepareAndStartVpn(pkg)
                                     }
@@ -178,6 +205,10 @@ class MainActivity : ComponentActivity() {
                                 4 -> SettingsScreen(
                                     httpsDecryptEnabled = httpsDecrypt,
                                     isVpnRunning = isVpnRunning,
+                                    isOverlayRunning = isOverlayRunning,
+                                    onToggleOverlay = { enable ->
+                                        if (enable) requestOrStartOverlay() else stopOverlayService()
+                                    },
                                     onToggleHttpsDecrypt = { viewModel.setHttpsDecrypt(it) },
                                     onExportCaCert = { exportCaLauncher.launch("NetScope_CA.crt") },
                                     onClearLogs = {
@@ -188,9 +219,102 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+
+                    if (showOverlayPrompt) {
+                        AlertDialog(
+                            onDismissRequest = { showOverlayPermissionDialog.value = false },
+                            containerColor = NetColors.Surface,
+                            title = {
+                                Text("تفعيل الأيقونة الطافية", color = NetColors.TextPrimary)
+                            },
+                            text = {
+                                Text(
+                                    "لإظهار أيقونة NetScope الطافية فوق جميع التطبيقات والوصول السريع للوسائط والتشغيل والحفظ والبث للتلفاز، يرجى منح إذن «الظهور فوق التطبيقات الأخرى».",
+                                    color = NetColors.TextSecondary
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    showOverlayPermissionDialog.value = false
+                                    openOverlayPermissionSettings()
+                                }) {
+                                    Text("منح الإذن الآن", color = NetColors.Primary)
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showOverlayPermissionDialog.value = false }) {
+                                    Text("لاحقًا", color = NetColors.TextSecondary)
+                                }
+                            }
+                        )
+                    }
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNavigationIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (waitingForOverlayPermission) {
+            waitingForOverlayPermission = false
+            if (Settings.canDrawOverlays(this)) {
+                startOverlayService()
+                Toast.makeText(this, "تم تفعيل الأيقونة الطافية", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun handleNavigationIntent(intent: Intent?) {
+        if (intent == null) return
+        val tab = intent.getIntExtra(EXTRA_INITIAL_TAB, -1)
+        if (tab in 0..4) {
+            selectedTabState.intValue = tab
+        }
+        if (intent.getBooleanExtra(EXTRA_AUTO_START_VPN, false)) {
+            prepareAndStartVpn(null)
+        }
+    }
+
+    private fun requestOrStartOverlay() {
+        if (Settings.canDrawOverlays(this)) {
+            startOverlayService()
+        } else {
+            openOverlayPermissionSettings()
+        }
+    }
+
+    private fun openOverlayPermissionSettings() {
+        waitingForOverlayPermission = true
+        try {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:$packageName")
+            )
+            startActivity(intent)
+        } catch (_: Exception) {
+            Toast.makeText(this, "افتح إعدادات التطبيقات ومنح إذن الظهور فوق التطبيقات", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun startOverlayService() {
+        if (!Settings.canDrawOverlays(this)) return
+        val intent = Intent(this, FloatingOverlayService::class.java).apply {
+            action = FloatingOverlayService.ACTION_START
+        }
+        ContextCompat.startForegroundService(this, intent)
+    }
+
+    private fun stopOverlayService() {
+        val intent = Intent(this, FloatingOverlayService::class.java).apply {
+            action = FloatingOverlayService.ACTION_STOP
+        }
+        startService(intent)
     }
 
     private fun prepareAndStartVpn(launchPkg: String?) {
@@ -228,5 +352,10 @@ class MainActivity : ComponentActivity() {
         } else {
             Toast.makeText(this, "تعذّر تشغيل التطبيق المختار", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    companion object {
+        const val EXTRA_INITIAL_TAB = "extra_initial_tab"
+        const val EXTRA_AUTO_START_VPN = "extra_auto_start_vpn"
     }
 }

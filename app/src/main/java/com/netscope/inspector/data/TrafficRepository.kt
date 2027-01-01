@@ -21,6 +21,9 @@ class TrafficRepository(context: Context) {
     private val _isVpnRunning = MutableStateFlow(false)
     val isVpnRunning: StateFlow<Boolean> = _isVpnRunning.asStateFlow()
 
+    private val _isOverlayRunning = MutableStateFlow(false)
+    val isOverlayRunning: StateFlow<Boolean> = _isOverlayRunning.asStateFlow()
+
     private val _selectedPackages = MutableStateFlow<Set<String>>(
         prefs.getStringSet(KEY_SELECTED_APPS, emptySet())?.toSet() ?: emptySet()
     )
@@ -46,6 +49,10 @@ class TrafficRepository(context: Context) {
         if (!running) {
             _livePacketCount.value = 0
         }
+    }
+
+    fun setOverlayRunning(running: Boolean) {
+        _isOverlayRunning.value = running
     }
 
     fun incrementPacketCount() {

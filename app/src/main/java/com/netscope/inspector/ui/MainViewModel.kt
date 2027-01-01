@@ -32,6 +32,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val certAuthority = app.certAuthority
 
     val isVpnRunning: StateFlow<Boolean> = repository.isVpnRunning
+    val isOverlayRunning: StateFlow<Boolean> = repository.isOverlayRunning
     val selectedPackages: StateFlow<Set<String>> = repository.selectedPackages
     val httpsDecryptEnabled: StateFlow<Boolean> = repository.httpsDecryptEnabled
     val livePacketCount: StateFlow<Long> = repository.livePacketCount

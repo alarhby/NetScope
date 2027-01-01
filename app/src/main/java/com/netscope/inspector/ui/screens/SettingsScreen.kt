@@ -33,6 +33,8 @@ import com.netscope.inspector.ui.theme.NetColors
 fun SettingsScreen(
     httpsDecryptEnabled: Boolean,
     isVpnRunning: Boolean,
+    isOverlayRunning: Boolean,
+    onToggleOverlay: (Boolean) -> Unit,
     onToggleHttpsDecrypt: (Boolean) -> Unit,
     onExportCaCert: () -> Unit,
     onClearLogs: () -> Unit
@@ -51,6 +53,44 @@ fun SettingsScreen(
             fontWeight = FontWeight.Bold,
             fontSize = 18.sp
         )
+
+        // Floating Overlay Card
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(NetColors.Surface)
+                .border(1.dp, NetColors.Border, RoundedCornerShape(14.dp))
+                .padding(14.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "الأيقونة الطافية فوق جميع التطبيقات",
+                        color = NetColors.TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
+                    Text(
+                        text = "تظهر قائمة سريعة للوصول إلى جميع مميزات NetScope والوسائط المكتشفة مع التشغيل والحفظ والبث للتلفاز.",
+                        color = NetColors.TextSecondary,
+                        fontSize = 12.sp
+                    )
+                }
+                Switch(
+                    checked = isOverlayRunning,
+                    onCheckedChange = onToggleOverlay,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color(0xFF062016),
+                        checkedTrackColor = NetColors.Primary
+                    )
+                )
+            }
+        }
 
         // Optional HTTPS Decryption Card
         Column(
